@@ -2,23 +2,31 @@
 <meta charset="utf-8"><title>Pinch Strings tests</title>
 <pre id="out"></pre>
 <script type="module">
-import { HandTracker, StringMaker } from "./logic.js";
+import { Sound } from "./sound.js";
+import { PEDALS } from "./pedals.js";
+import { HandTracker, StringMaker, WipeDetector, WIPE_WIDTH, WIPE_HEIGHT, stringLength, tension, pitch, fingerReach, noteName } from "./logic.js";
 const ASPECT = 16 / 9, STEP = 33;
 let failed = 0;
 const log = (s) => (out.textContent += s + "\n");
 
-// A fake hand at (x, y) whose fingertips are `gap` palm lengths apart.
-function hand(x, y, gap) {
-  const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
-  world[9] = { x: 0, y: 0.1, z: 0 };
-  world[8] = { x: gap * 0.1, y: 0, z: 0 };
-  return { points: Array.from({ length: 21 }, () => ({ x, y })), world };
+// A fake hand pinching at (x, y) whose fingertips are `gap` palm lengths apart.
+// `turned` points the index finger away from the camera, hiding the thumb.
+function hand(x, y, gap, turned = false) {
+  const PALM = 0.2, points = Array.from({ length: 21 }, () => ({ x, y: y + PALM, z: 0 }));
+  points[0] = { x, y: y + 2 * PALM, z: 0 };
+  points[4] = { x, y: y + (gap * PALM) / 2, z: 0 };
+  points[8] = { x, y: y - (gap * PALM) / 2, z: (turned ? 0.05 : -0.4) * PALM / ASPECT };
+  return { points };
 }
 function rig() {
   const tracker = new HandTracker(), maker = new StringMaker();
   let t = 0;
-  return { tracker, maker, run(frames, ...hands) {
-    for (let i = 0; i < frames; i++) maker.update(tracker.update(hands, (t += STEP), ASPECT), t, ASPECT, () => "red");
+  const held = () => maker.strings.flatMap((s) => s.ends).filter((e) => e.hand).length;
+  return { tracker, maker, held, run(frames, ...hands) {
+    for (let i = 0; i < frames; i++) {
+      maker.update(tracker.update(hands, (t += STEP), ASPECT), t, ASPECT, () => "red");
+      maker.animate(STEP / 1000, ASPECT);
+    }
   } };
 }
 const SHUT = 0.2, OPEN = 1;
@@ -28,20 +36,47 @@ function test(name, body) {
 function equal(a, b, what) { if (a !== b) throw Error(`${what}: got ${a}, wanted ${b}`); }
 function near(a, b, what) { if (Math.abs(a - b) > 0.01) throw Error(`${what}: got ${a}, wanted ${b}`); }
 
+// The string's end nearest to x.
+const endNear = (s, x) => [...s.ends].sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+// Furthest any point of the string is from its straight line.
+const wobble = (s) => Math.max(...s.nodes.map((n, i) => {
+  const [a, b] = s.ends, u = i / (s.nodes.length - 1);
+  return Math.hypot((n.x - a.x - (b.x - a.x) * u) * ASPECT, n.y - a.y - (b.y - a.y) * u);
+}));
+// An open hand with only the index finger out, its tip at (x, y).
+function finger(x, y, fold = 0) {
+  // `fold` bends the middle joint, in degrees, as MediaPipe does in blurred frames.
+  const points = Array.from({ length: 21 }, () => ({ x: x - 0.12, y: y + 0.1, z: 0 }));
+  points[0] = { x: x - 0.22, y: y + 0.1, z: 0 };
+  points[5] = { x: x - 0.12, y, z: 0 };
+  points[6] = { x: x - 0.08, y, z: -0.05 };
+  const a = (fold * Math.PI) / 180;
+  points[7] = { x: x - 0.08 + 0.04 * Math.cos(a), y: y + 0.04 * ASPECT * Math.sin(a), z: -0.08 };
+  points[8] = { x: x - 0.08 + 0.08 * Math.cos(a), y: y + 0.08 * ASPECT * Math.sin(a), z: -0.1 };
+  return { points };
+}
+// Leaves one string from (x1, y) to (x2, y), then opens both hands and drops them out of view.
+function withString(r, x1, x2, y) {
+  r.run(5, hand(x1, y, SHUT), hand(x2, y, SHUT));
+  r.run(5, hand(x1, y, OPEN), hand(x2, y, OPEN));
+  r.run(60);
+  return r.maker.strings.at(-1);
+}
+
 test("one hand pinching makes nothing", () => {
   const r = rig();
   r.run(10, hand(.3, .5, SHUT), hand(.7, .5, OPEN));
-  equal(r.maker.all().length, 0, "strings");
+  equal(r.maker.strings.length, 0, "strings");
 });
 test("pinch, pull, release leaves a string that ignores later movement", () => {
   const r = rig();
   r.run(5, hand(.4, .5, SHUT), hand(.6, .5, SHUT));
-  equal(!!r.maker.active, true, "active");
+  equal(r.held(), 2, "held ends");
   r.run(30, hand(.2, .4, SHUT), hand(.8, .6, SHUT));
   r.run(5, hand(.2, .4, OPEN), hand(.8, .6, OPEN));
   r.run(20, hand(.4, .9, OPEN), hand(.6, .9, OPEN));
-  equal(r.maker.strings.length, 1, "strings"); equal(r.maker.active, null, "active");
-  const [a, b] = r.maker.strings[0].ends;
+  equal(r.maker.strings.length, 1, "strings"); equal(r.held(), 0, "held ends");
+  const a = endNear(r.maker.strings[0], .2), b = endNear(r.maker.strings[0], .8);
   near(a.x, .2, "a.x"); near(a.y, .4, "a.y"); near(b.x, .8, "b.x"); near(b.y, .6, "b.y");
 });
 test("letting go with one hand pins that end, the other stays held", () => {
@@ -49,46 +84,295 @@ test("letting go with one hand pins that end, the other stays held", () => {
   r.run(20, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
   r.run(5, hand(.3, .5, OPEN), hand(.7, .5, SHUT));
   r.run(30, hand(.3, .8, OPEN), hand(.7, .2, SHUT));
-  const [a, b] = r.maker.active.ends;
-  near(a.y, .5, "pinned end"); near(b.y, .2, "held end");
+  near(endNear(r.maker.strings[0], .3).y, .5, "pinned end"); near(endNear(r.maker.strings[0], .7).y, .2, "held end");
 });
 test("a one-frame flicker does not drop the string", () => {
   const r = rig();
   r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
   r.run(1, hand(.3, .5, OPEN), hand(.7, .5, OPEN));
   r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
-  equal(r.maker.all().length, 1, "strings"); equal(!!r.maker.active, true, "active");
+  equal(r.maker.strings.length, 1, "strings"); equal(r.held(), 2, "held ends");
+});
+test("a turned hand with a hidden thumb cannot start a pinch", () => {
+  const r = rig();
+  r.run(10, hand(.3, .5, SHUT, true), hand(.7, .5, SHUT));
+  equal(r.maker.strings.length, 0, "strings");
+});
+test("turning a hand while pinching keeps hold", () => {
+  const r = rig();
+  r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.run(10, hand(.3, .5, OPEN, true), hand(.7, .5, SHUT));
+  equal(r.held(), 2, "held ends");
+});
+test("a one-frame false pinch is ignored", () => {
+  const r = rig();
+  r.run(5, hand(.3, .5, OPEN), hand(.7, .5, SHUT));
+  r.run(1, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.run(5, hand(.3, .5, OPEN), hand(.7, .5, SHUT));
+  equal(r.maker.strings.length, 0, "strings");
 });
 test("a hand lost briefly keeps hold, lost for longer lets go", () => {
   const r = rig();
   r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
   r.run(6, hand(.3, .5, SHUT));
-  equal(r.maker.active.ends.every((e) => e.held), true, "held after 200 ms");
+  equal(r.held(), 2, "held after 200 ms");
   r.run(10, hand(.3, .5, SHUT));
-  equal(r.maker.active.ends.filter((e) => e.held).length, 1, "held after 530 ms");
+  equal(r.held(), 1, "held after 530 ms");
 });
 test("hands reported in swapped order keep their ends", () => {
   const r = rig();
   r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  const end = endNear(r.maker.strings[0], .3);
   r.run(5, hand(.7, .5, SHUT), hand(.3, .5, SHUT));
-  near(r.maker.active.ends[0].x, .3, "first end");
+  near(end.x, .3, "same end");
 });
-test("strings add up; undo and clear remove them", () => {
+test("re-pinching one hand in empty space fans out from the other", () => {
   const r = rig();
-  for (let i = 0; i < 3; i++) {
-    r.run(8, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
-    r.run(8, hand(.3, .5, OPEN), hand(.7, .5, OPEN));
+  r.run(8, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.run(8, hand(.3, .5, OPEN), hand(.7, .5, SHUT));
+  r.run(8, hand(.3, .8, OPEN), hand(.7, .5, SHUT));
+  r.run(20, hand(.3, .8, SHUT), hand(.7, .5, SHUT));
+  equal(r.maker.strings.length, 2, "strings");
+  near(endNear(r.maker.strings[0], .3).y, .5, "first string"); near(endNear(r.maker.strings[1], .3).y, .8, "second string");
+});
+test("pinching a stuck end picks it up; pulled longer it is tighter but lower", () => {
+  const r = rig(), s = withString(r, .3, .5, .5);
+  const now = (f) => f(stringLength(s, ASPECT)), tight = now(tension), high = now(pitch);
+  r.run(5, hand(.5, .5, OPEN)); r.run(5, hand(.5, .5, SHUT));
+  equal(r.held(), 1, "held ends");
+  r.run(30, hand(.6, .5, SHUT));
+  equal(now(tension) > tight, true, "tighter"); equal(now(pitch) < high, true, "lower");
+  r.run(30, hand(.45, .5, SHUT));
+  equal(now(tension) < tight, true, "looser"); equal(now(pitch) > high, true, "higher");
+  equal(r.maker.strings.length, 1, "strings");
+});
+test("a string hangs straight, even after being shortened", () => {
+  const r = rig(), s = withString(r, .3, .7, .5);
+  r.run(5, hand(.7, .5, OPEN)); r.run(5, hand(.7, .5, SHUT)); r.run(120, hand(.5, .5, SHUT));
+  equal(wobble(s) < .002, true, "straight");
+});
+test("a finger pulls a string, and it vibrates then settles after slipping off", () => {
+  const r = rig(), s = withString(r, .3, .7, .5);
+  r.run(3, finger(.5, .47)); r.run(6, finger(.5, .53));
+  equal(s.fingers.size, 1, "caught"); near(wobble(s), .03, "pulled to the finger");
+  r.run(1, finger(.5, .75)); r.run(2, finger(.5, .9));
+  equal(s.fingers.size, 0, "slipped off");
+  let peak = 0;
+  for (let i = 0; i < 8; i++) { r.run(1); peak = Math.max(peak, wobble(s)); }
+  equal(peak > .015, true, "vibrating");
+  r.run(150);
+  equal(wobble(s) < .003, true, "settled");
+});
+test("two fingers pull one string in different places, then let go one at a time", () => {
+  const r = rig(), s = withString(r, .2, .8, .5), at = (i) => s.nodes[i].y - .5;
+  r.run(3, finger(.35, .47), finger(.65, .53)); r.run(8, finger(.35, .53), finger(.65, .47));
+  equal(s.fingers.size, 2, "fingers");
+  near(at(5), .03, "left point"); near(at(15), -.03, "right point");
+  r.run(2, finger(.35, .53), finger(.65, .2));
+  equal(s.fingers.size, 1, "after one slips"); near(at(5), .03, "left still held");
+});
+test("a finger only pushes, so one pulling further lifts the string off it", () => {
+  const r = rig(), s = withString(r, .2, .8, .5);
+  r.run(3, finger(.45, .47), finger(.55, .47)); r.run(40, finger(.45, .515), finger(.55, .55));
+  equal(s.fingers.size, 2, "fingers"); equal(s.nodes[8].y > .53, true, "lifted past the first finger");
+});
+test("shorter is always higher and looser, at every flexibility", () => {
+  for (const flex of [.25, 1, 3, 8]) for (let len = .03; len < 2.1; len += .01) {
+    if (pitch(len, flex) <= pitch(len + .01, flex)) throw Error(`pitch at ${len}, flexibility ${flex}`);
+    if (tension(len, flex) >= tension(len + .01, flex)) throw Error(`tension at ${len}, flexibility ${flex}`);
   }
+});
+test("the nylon matches a real guitar string", () => {
+  equal(Math.abs(pitch(1) - 329.6) < 5, true, `E4, got ${pitch(1)} Hz`);
+  equal(tension(1) > 65 && tension(1) < 85, true, `tension, got ${tension(1)} N`);
+});
+test("notes are named, and a string sounds when a finger lets it go", () => {
+  equal([440, 329.6, 261.6, 277.2, 1532].map(noteName).join(" "), "A4 E4 C4 C♯4 G6", "names");
+  const r = rig(), s = withString(r, .3, .7, .5);
+  r.run(3, finger(.5, .47)); r.run(6, finger(.5, .53));
+  equal(s.pluckedAt, -Infinity, "while held");
+  r.run(1, finger(.5, .7)); equal(r.maker.events.filter((e) => e.type === "pluck").length, 1, "sounds at once");
+  r.run(2, finger(.5, .7)); equal(s.pluckedAt > 0, true, "after slipping off");
+});
+test("flexible strings bend further, sound lower, and are hardest to bend near an end", () => {
+  equal(fingerReach(.6, .5, 4) > 1.5 * fingerReach(.6, .5, 1), true, "bends further");
+  equal(pitch(.6, 4) < pitch(.6, 1), true, "lower");
+  equal(fingerReach(.6, .1) < fingerReach(.6, .5), true, "stiffer near an end");
+});
+test("a finger that folds for one frame keeps its shape", () => {
+  const r = rig();
+  r.run(5, finger(.5, .4)); r.run(1, finger(.5, .4, 90));
+  const { tip } = r.tracker.tracks[0].fingers[1];
+  equal(Math.hypot((tip.x - .5) * ASPECT, tip.y - .4) < .04, true, "tip stays near");
+});
+test("a finger that really bends is followed, and a curled one cannot play", () => {
+  const r = rig();
+  r.run(5, finger(.5, .4)); r.run(20, finger(.5, .4, 90));
+  const { tip } = r.tracker.tracks[0].fingers[1];
+  near(tip.x, .42, "tip.x"); near(tip.y, .4 + .08 * ASPECT, "tip.y");
+  r.run(20, finger(.5, .4, 150));
+  equal(r.tracker.tracks[0].fingers[1].straight, false, "straight");
+});
+test("a finger folded back towards the wrist cannot play", () => {
+  const r = rig(), { points } = finger(.5, .4);
+  [5, 6, 7, 8].forEach((j, i) => (points[j] = { x: .36 - i * .03, y: .42 + i * .02, z: 0 }));
+  r.run(10, { points });
+  equal(r.tracker.tracks[0].fingers[1].straight, false, "can play");
+});
+test("a finger hovering on a string does not rattle it", () => {
+  const r = rig(), s = withString(r, .3, .7, .5);
+  r.run(5, finger(.5, .47));
+  for (let i = 0; i < 20; i++) r.run(1, finger(.5, i % 2 ? .505 : .495));
+  equal(s.fingers.size, 0, "caught"); equal(wobble(s) < .002, true, "still");
+});
+test("a playing hand must hold a pinch still before it counts", () => {
+  const r = rig(), s = withString(r, .3, .7, .5);
+  r.run(3, finger(.5, .47)); r.run(3, finger(.5, .55)); r.run(1, finger(.5, .8));
+  const { points } = finger(.5, .8), touch = { points: points.map((p, i) => (i === 4 ? { ...points[8], x: .51 } : { ...p, z: i === 8 ? -.1 : p.z })) };
+  r.run(5, touch);
+  equal(r.tracker.tracks.some((k) => k.pinching), false, "pinching after 165 ms");
+  r.run(10, touch);
+  equal(r.tracker.tracks.some((k) => k.pinching), true, "pinching after 500 ms");
+});
+test("a fast strum in one frame still plucks", () => {
+  const r = rig(), s = withString(r, .3, .7, .5);
+  r.run(3, finger(.5, .3));
+  let peak = 0;
+  for (let i = 0; i < 6; i++) { r.run(1, finger(.5, .7)); peak = Math.max(peak, wobble(s)); }
+  equal(peak > .02, true, "moved");
+});
+test("a finger passing beside a string does not touch it", () => {
+  const r = rig(), s = withString(r, .3, .6, .5);
+  r.run(3, finger(.8, .3)); r.run(5, finger(.8, .7));
+  equal(wobble(s) < .002, true, "still");
+});
+test("strings add up; undo and clear remove them; undo restores a clear", () => {
+  const r = rig();
+  for (const y of [.3, .5, .7]) withString(r, .3, .7, y);
   equal(r.maker.strings.length, 3, "strings");
   r.maker.undo(); equal(r.maker.strings.length, 2, "after undo");
-  r.maker.clear(); equal(r.maker.all().length, 0, "after clear");
+  r.maker.clear(); equal(r.maker.strings.length, 0, "after clear");
+  r.maker.undo(); equal(r.maker.strings.length, 2, "restored");
 });
 test("undo mid-pull does not restart until hands re-pinch", () => {
   const r = rig();
   r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
   r.maker.undo();
   r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
-  equal(r.maker.all().length, 0, "strings");
+  equal(r.maker.strings.length, 0, "strings");
+});
+
+// Moves a bright block through fake pictures. `at(i)` gives its centre, 0..1.
+function sweep(width, at, frames = 12) {
+  const w = new WipeDetector();
+  let wiped = 0;
+  for (let i = 0; i < frames; i++) {
+    const grey = new Uint8Array(WIPE_WIDTH * WIPE_HEIGHT).map((_, k) => Math.abs((k % WIPE_WIDTH) / WIPE_WIDTH - at(i)) < width / 2 ? 200 : 60);
+    wiped += w.update(grey, i * 66);
+  }
+  return wiped;
+}
+test("a wide sweep either way is one wipe", () => {
+  equal(sweep(.25, (i) => i / 7, 8), 1, "rightwards"); equal(sweep(.25, (i) => 1 - i / 7, 8), 1, "leftwards");
+});
+test("a hand being lowered while moving sideways is not a wipe", () => {
+  const w = new WipeDetector();
+  let wiped = 0;
+  for (let i = 0; i < 10; i++) {
+    const cx = .85 - i * .04, cy = .3 + i * .06;
+    const grey = new Uint8Array(WIPE_WIDTH * WIPE_HEIGHT).map((_, k) =>
+      Math.abs((k % WIPE_WIDTH) / WIPE_WIDTH - cx) < .2 && Math.abs(Math.floor(k / WIPE_WIDTH) / WIPE_HEIGHT - cy) < .35 ? (i % 2 ? 200 : 120) : 60);
+    wiped += w.update(grey, i * 66);
+  }
+  equal(wiped, 0, "wipes");
+});
+test("small, slow or back-and-forth movement is not a wipe", () => {
+  equal(sweep(.04, (i) => i / 11), 0, "small");
+  equal(sweep(.25, (i) => i / 60, 60), 0, "slow");
+  equal(sweep(.25, (i) => .5 + .12 * Math.sin(i), 40), 0, "waving");
+});
+// Plays into memory instead of the speakers. steps: [[seconds, (sound, string) => ...]]
+async function record(seconds, steps) {
+  const context = new OfflineAudioContext(2, seconds * 48000, 48000), sound = new Sound(context);
+  await sound.load();
+  sound.setVolume(1);
+  const string = {};
+  const run = ([, step]) => step(sound, string);
+  steps.filter(([t]) => t === 0).forEach(run);
+  for (const step of steps.filter(([t]) => t > 0)) context.suspend(step[0]).then(async () => {
+    run(step);
+    await new Promise((done) => setTimeout(done, 20)); // let messages reach the audio thread
+    context.resume();
+  });
+  await new Promise((done) => setTimeout(done, 20));
+  const buffer = await context.startRendering();
+  return [0, 1].map((ear) => buffer.getChannelData(ear));
+}
+const pluck = (hz, at = .3, strength = 1) => (sound, string) => sound.update([string], [{ type: "pluck", string, at, strength }], () => hz);
+const peakOf = (data, from = 0, to = data.length / 48000) => data.slice(from * 48000, to * 48000).reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+// The pitch heard, from the delay at which the sound best matches itself.
+function heard(data, from, guess) {
+  const start = from * 48000, score = (lag) => {
+    let sum = 0;
+    for (let i = start; i < start + 9600; i++) sum += data[i] * data[i + lag];
+    return sum;
+  };
+  const periods = Math.max(1, Math.floor(guess / 60)), middle = Math.round((48000 / guess) * periods), wide = Math.ceil((middle * .04) / periods) + 2;
+  let best = middle;
+  for (let lag = middle - wide; lag <= middle + wide; lag++) if (score(lag) > score(best)) best = lag;
+  const [a, b, c] = [score(best - 1), score(best), score(best + 1)];
+  return (48000 * periods) / (best + (a - c) / (2 * (a - 2 * b + c)));
+}
+const cents = (a, b) => 1200 * Math.log2(a / b);
+async function soundTest(name, body) {
+  try { await body(); log("PASS " + name); } catch (e) { failed++; log("FAIL " + name + ": " + e.message); }
+}
+await soundTest("strings sound in tune, and fade away", async () => {
+  await Promise.all([82.4, 196, 329.6, 495.3, 880, 1532].map(async (hz) => {
+    const [left] = await record(8, [[0, pluck(hz)]]);
+    const off = cents(heard(left, .3, hz), hz);
+    if (!(Math.abs(off) < 4)) throw Error(`${hz} Hz is off by ${off.toFixed(1)} cents`);
+    const first = peakOf(left, 0, .3);
+    if (first < .05 || first > 1) throw Error(`${hz} Hz peaks at ${first}`);
+    equal(peakOf(left, 7.5, 8) < first / 20, true, `${hz} Hz faded`);
+  }));
+});
+await soundTest("pulling a ringing string changes its pitch", async () => {
+  const [left] = await record(2, [[0, pluck(440)], [.5, (sound, string) => sound.update([string], [], () => 330)]]);
+  equal(Math.abs(cents(heard(left, .2, 440), 440)) < 4, true, "before"); equal(Math.abs(cents(heard(left, .9, 330), 330)) < 4, true, "after");
+});
+await soundTest("touching or wiping away a string silences it", async () => {
+  for (const stop of [(sound, string) => sound.update([string], [{ type: "mute", string }], () => 440), (sound) => sound.update([], [], () => 440)]) {
+    const [left] = await record(1.2, [[0, pluck(440)], [.5, stop]]);
+    equal(peakOf(left, .3, .5) > .02, true, "ringing"); equal(peakOf(left, .8, 1.2) < .002, true, "silent");
+  }
+});
+await soundTest("harder plucks are louder", async () => {
+  const [[soft], [hard]] = await Promise.all([record(.5, [[0, pluck(330, .3, .2)]]), record(.5, [[0, pluck(330, .3, 1)]])]);
+  equal(peakOf(hard) > 1.5 * peakOf(soft), true, "louder");
+});
+const alone = (...ids) => (sound) => ids.forEach((id) => sound.board.toggle(id, true));
+await soundTest("every pedal changes the sound without getting far louder or quieter", async () => {
+  const level = (data) => Math.sqrt(data.slice(4800, 72000).reduce((sum, x) => sum + x * x, 0) / 67200);
+  const [clean] = await record(2, [[0, pluck(330)]]);
+  await Promise.all(PEDALS.map(async ({ id }) => {
+    const [left] = await record(2, [[0, alone(id)], [.05, pluck(330)]]);
+    const [reference] = await record(2, [[.05, pluck(330)]]);
+    let change = 0;
+    for (let i = 4800; i < left.length; i++) change = Math.max(change, Math.abs(left[i] - reference[i]));
+    equal(change > .01, true, id + " changes it");
+    const ratio = level(left) / level(clean);
+    if (!(ratio > .5 && ratio < 2.5)) throw Error(`${id} is ${ratio.toFixed(2)} times as loud`);
+  }));
+});
+await soundTest("all pedals on full with many plucks never runs away", async () => {
+  const [left, right] = await record(8, [[0, (sound) => PEDALS.forEach((p) => { sound.board.toggle(p.id, true); p.knobs.forEach((k) => sound.board.turn(p.id, k.id, 1)); })],
+    ...[.1, .2, .3, .4, .5, .6, .7, .8].map((t, i) => [t, pluck(200 + 90 * i)])]);
+  for (const data of [left, right]) {
+    equal(data.every(Number.isFinite), true, "finite");
+    equal(peakOf(data) < 1.5, true, `peak ${peakOf(data).toFixed(2)}`);
+    equal(peakOf(data, 7, 8) < peakOf(data, 0, 2), true, "dying away");
+  }
 });
 log(failed ? `${failed} FAILED` : "ALL PASSED");
 </script>

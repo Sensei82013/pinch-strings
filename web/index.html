@@ -16,12 +16,23 @@
   button:hover, select:hover { background: #38403b; }
   :focus-visible { outline: 2px solid #ffd166; outline-offset: 2px; }
   input[type=range] { width: 110px; accent-color: #ffd166; }
+  #flexibilityValue { min-width: 6em; }
   #actions { display: flex; gap: 8px; margin-left: auto; }
   #stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
   canvas { display: block; }
   #status { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: max-content; max-width: 90%; padding: 8px 16px; border-radius: 6px; background: #111312e0; text-align: center; }
   #status:empty { display: none; }
   #status.error { background: #6d1f1f; }
+  #pedals { display: flex; gap: 10px; padding: 10px 14px; background: #1c1f1d; overflow-x: auto; }
+  #pedals[hidden] { display: none; }
+  .pedal { flex: 1 0 168px; padding: 8px; border-radius: 8px; background: #262b28; border: 1px solid #454c47; border-top: 4px solid var(--color); }
+  .pedal button { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 6px; font-weight: 600; }
+  .pedal button::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: #111312; border: 1px solid #6b746e; }
+  .pedal.on button::before { background: var(--color); border-color: var(--color); box-shadow: 0 0 8px var(--color); }
+  .pedal label { display: grid; grid-template-columns: 3.8em minmax(0, 1fr) 3.5em; font-size: 13px; }
+  .pedal input { width: 100%; min-width: 0; accent-color: var(--color); }
+  .pedal output { text-align: right; }
+  .pedal:not(.on) label { opacity: 0.65; }
   video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 </style>
 </head>
@@ -39,9 +50,15 @@
     </select>
   </label>
   <label title="Move right if pinches are missed, left if strings start by accident">Pinch sensitivity
-    <input id="sensitivity" type="range" min="0.12" max="0.5" step="0.01" value="0.3">
+    <input id="sensitivity" type="range" min="0.15" max="0.4" step="0.01" value="0.27">
   </label>
+  <label title="Left is stiffer and tighter, right is softer and looser">String flexibility
+    <input id="flexibility" type="range" min="-2" max="3" step="0.25" value="0">
+    <output id="flexibilityValue" for="flexibility"></output>
+  </label>
+  <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8"></label>
   <div id="actions">
+    <button id="showPedals" aria-controls="pedals">Pedals</button>
     <button id="undo" title="Z">Undo</button>
     <button id="clear" title="C">Clear</button>
     <button id="save" title="S">Save picture</button>
@@ -52,6 +69,7 @@
   <div id="status" role="status"></div>
   <video id="video" playsinline muted></video>
 </div>
+<div id="pedals" aria-label="Guitar pedals"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
