@@ -1,7 +1,5 @@
 # Pinch Strings
 
-Pinch with both hands in front of a camera, pull apart, and let go. A string stays on screen where you released it.
-
 ## Demo
 
 ![Pinching strings into the air and plucking them, with each note shown above its string](docs/demo.webp)
@@ -10,23 +8,25 @@ Pinch with both hands in front of a camera, pull apart, and let go. A string sta
 
 Double-click `start.bat`, then allow camera access. It needs Python, a browser and an internet connection (the hand tracking model loads from the web). Video is processed in your browser and is not uploaded.
 
-## Use it
+## How to use it
 
-- Each end sticks where that hand lets go, so you can pin one end and keep moving the other.
-- Pinch a stuck end to pick it up again. Pulling a string longer tightens it, but a shorter string is always higher pitched than a longer one.
-- Pluck or strum strings with open fingers, several at a time if you like.
-- Click anywhere once to turn on sound: browsers keep pages silent until then. Where you pluck a string and how far you pull it change its tone and loudness.
-- Six guitar pedals sit below the picture: compressor, overdrive, chorus, tremolo, delay and reverb. Click a pedal's name, or press `1` to `6`, to switch it on or off.
-- Plucking a string shows its note and frequency, worked out from its length, tension and weight. Pull an end while it rings and the note changes.
-- String flexibility starts at real nylon. Move it left for stiffer, tighter strings or right for softer, looser ones.
-- Wipe an open hand quickly across the screen, left or right, to clear everything. `Z` brings the strings back.
-- Pick any attached camera from the Camera menu.
-- Pinches missed? Move Pinch sensitivity right. Strings starting by accident? Move it left.
-- Thin lines follow every finger joint, and a dot marks each fingertip that can play a string. Curled fingers have no dot and pass through strings.
-- A ring appears as thumb and index finger come together, and fills in when it sees a pinch. A dashed ring means the thumb is hidden, so a new pinch can't be seen.
-- Right after playing a string, hold a pinch still for about a third of a second. This keeps plucks that brush the thumb from counting as pinches.
+- Each end sticks where that hand lets go, so you can pin one end and keep moving the other
+- Pinch a stuck end to pick it up again. Pulling a string longer tightens it - a shorter string is always higher pitched than a longer one
+- Pluck or strum strings with open fingers, several at a time if you like
+- Click anywhere once to turn on sound: browsers keep pages silent until then. Where you pluck a string and how far you pull it change its tone and loudness
+- There's guitar pedals at the bottom, you can click a pedal's name, or press `1` to `6`, to switch it on or off
+- Plucking a string shows its note and frequency, worked out from its length, tension and weight. Pull an end while it rings and the note changes
+- String flexibility starts at real nylon(based off young's modulus, size, mass, more at the bottom on this). Move it left for stiffer, tighter strings or right for softer, looser ones
+- Wipe an open hand quickly across the screen, left or right, to clear everything. `Z` brings the strings back
+- You can pick other cameras connected to the computer
+- Thin lines follow every finger joint, and a dot marks each fingertip that can play a string. Curled fingers have no dot and pass through strings
+- A ring appears as thumb and index finger come together, and fills in when it sees a pinch. A dashed ring means the thumb is hidden, so a new pinch can't be seen
+- Right after playing a string, hold a pinch still for about a third of a second. This keeps plucks that brush the thumb from counting as pinches
+-
+
+Tips: 
 - More light helps: it reduces motion blur, which is the main cause of tracking errors.
-- Keys: `Z` undo, `C` clear, `S` save picture.
+
 
 ## Files
 
