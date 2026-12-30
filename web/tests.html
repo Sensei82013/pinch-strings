@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Pinch Strings tests</title>
+<pre id="out"></pre>
+<script type="module">
+import { HandTracker, StringMaker } from "./logic.js";
+const ASPECT = 16 / 9, STEP = 33;
+let failed = 0;
+const log = (s) => (out.textContent += s + "\n");
+
+// A fake hand at (x, y) whose fingertips are `gap` palm lengths apart.
+function hand(x, y, gap) {
+  const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
+  world[9] = { x: 0, y: 0.1, z: 0 };
+  world[8] = { x: gap * 0.1, y: 0, z: 0 };
+  return { points: Array.from({ length: 21 }, () => ({ x, y })), world };
+}
+function rig() {
+  const tracker = new HandTracker(), maker = new StringMaker();
+  let t = 0;
+  return { tracker, maker, run(frames, ...hands) {
+    for (let i = 0; i < frames; i++) maker.update(tracker.update(hands, (t += STEP), ASPECT), t, ASPECT, () => "red");
+  } };
+}
+const SHUT = 0.2, OPEN = 1;
+function test(name, body) {
+  try { body(); log("PASS " + name); } catch (e) { failed++; log("FAIL " + name + ": " + e.message); }
+}
+function equal(a, b, what) { if (a !== b) throw Error(`${what}: got ${a}, wanted ${b}`); }
+function near(a, b, what) { if (Math.abs(a - b) > 0.01) throw Error(`${what}: got ${a}, wanted ${b}`); }
+
+test("one hand pinching makes nothing", () => {
+  const r = rig();
+  r.run(10, hand(.3, .5, SHUT), hand(.7, .5, OPEN));
+  equal(r.maker.all().length, 0, "strings");
+});
+test("pinch, pull, release leaves a string that ignores later movement", () => {
+  const r = rig();
+  r.run(5, hand(.4, .5, SHUT), hand(.6, .5, SHUT));
+  equal(!!r.maker.active, true, "active");
+  r.run(30, hand(.2, .4, SHUT), hand(.8, .6, SHUT));
+  r.run(5, hand(.2, .4, OPEN), hand(.8, .6, OPEN));
+  r.run(20, hand(.4, .9, OPEN), hand(.6, .9, OPEN));
+  equal(r.maker.strings.length, 1, "strings"); equal(r.maker.active, null, "active");
+  const [a, b] = r.maker.strings[0].ends;
+  near(a.x, .2, "a.x"); near(a.y, .4, "a.y"); near(b.x, .8, "b.x"); near(b.y, .6, "b.y");
+});
+test("letting go with one hand pins that end, the other stays held", () => {
+  const r = rig();
+  r.run(20, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.run(5, hand(.3, .5, OPEN), hand(.7, .5, SHUT));
+  r.run(30, hand(.3, .8, OPEN), hand(.7, .2, SHUT));
+  const [a, b] = r.maker.active.ends;
+  near(a.y, .5, "pinned end"); near(b.y, .2, "held end");
+});
+test("a one-frame flicker does not drop the string", () => {
+  const r = rig();
+  r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.run(1, hand(.3, .5, OPEN), hand(.7, .5, OPEN));
+  r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  equal(r.maker.all().length, 1, "strings"); equal(!!r.maker.active, true, "active");
+});
+test("a hand lost briefly keeps hold, lost for longer lets go", () => {
+  const r = rig();
+  r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.run(6, hand(.3, .5, SHUT));
+  equal(r.maker.active.ends.every((e) => e.held), true, "held after 200 ms");
+  r.run(10, hand(.3, .5, SHUT));
+  equal(r.maker.active.ends.filter((e) => e.held).length, 1, "held after 530 ms");
+});
+test("hands reported in swapped order keep their ends", () => {
+  const r = rig();
+  r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.run(5, hand(.7, .5, SHUT), hand(.3, .5, SHUT));
+  near(r.maker.active.ends[0].x, .3, "first end");
+});
+test("strings add up; undo and clear remove them", () => {
+  const r = rig();
+  for (let i = 0; i < 3; i++) {
+    r.run(8, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+    r.run(8, hand(.3, .5, OPEN), hand(.7, .5, OPEN));
+  }
+  equal(r.maker.strings.length, 3, "strings");
+  r.maker.undo(); equal(r.maker.strings.length, 2, "after undo");
+  r.maker.clear(); equal(r.maker.all().length, 0, "after clear");
+});
+test("undo mid-pull does not restart until hands re-pinch", () => {
+  const r = rig();
+  r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  r.maker.undo();
+  r.run(5, hand(.3, .5, SHUT), hand(.7, .5, SHUT));
+  equal(r.maker.all().length, 0, "strings");
+});
+log(failed ? `${failed} FAILED` : "ALL PASSED");
+</script>
