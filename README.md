@@ -55,4 +55,4 @@ They behave like the clear nylon high E string of a classical guitar, 0.711 mm t
 
 ## License
 
-[MIT](LICENSE): use it, change it and share it, keeping the copyright notice.
+[MIT](LICENSE) to share if you need it
