@@ -51,3 +51,7 @@ They behave like the clear nylon high E string of a classical guitar, 0.711 mm t
 - The string sound uses the Karplus-Strong method (1983).
 - The One Euro filter (Casiez, Roussel and Vogel, 2012) steadies them.
 - The idea of drawing by pinching in a browser follows projects like [Air Draw](https://github.com/radhika-verma06/Air_Draw). No code was copied from it.
+
+## License
+
+[MIT](LICENSE): use it, change it and share it, keeping the copyright notice.
